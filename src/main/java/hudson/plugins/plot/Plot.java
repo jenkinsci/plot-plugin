@@ -170,6 +170,11 @@ public class Plot implements Comparable<Plot> {
     @SuppressWarnings("visibilitymodifier")
     public transient Boolean urlUseDescr;
 
+    /**
+     * Use display name flag from url.
+     */
+    private transient Boolean urlUseDisplayName;
+
     // Configuration values
 
     /**
@@ -233,6 +238,12 @@ public class Plot implements Comparable<Plot> {
      */
     @SuppressWarnings("visibilitymodifier")
     public boolean useDescr;
+
+    /**
+     * Whether or not to use build display names as X-axis labels. Optional.
+     * Disregarded if {@link #useDescr} is {@code true}.
+     */
+    private boolean useDisplayName;
 
     /**
      * Keep records for builds that were deleted.
@@ -386,6 +397,15 @@ public class Plot implements Comparable<Plot> {
         return keepRecords;
     }
 
+    public boolean getUseDisplayName() {
+        return useDisplayName;
+    }
+
+    @org.kohsuke.stapler.DataBoundSetter
+    public void setUseDisplayName(boolean useDisplayName) {
+        this.useDisplayName = useDisplayName;
+    }
+
     public boolean getExclZero() {
         return exclZero;
     }
@@ -516,6 +536,19 @@ public class Plot implements Comparable<Plot> {
 
     private boolean getUrlUseDescr() {
         return urlUseDescr != null ? urlUseDescr : useDescr;
+    }
+
+    private void setUseDisplayName(StaplerRequest2 req) {
+        String u = req.getParameter("usedisplayname");
+        if (u == null) {
+            urlUseDisplayName = null;
+        } else {
+            urlUseDisplayName = "on".equalsIgnoreCase(u) || "true".equalsIgnoreCase(u);
+        }
+    }
+
+    private boolean getUrlUseDisplayName() {
+        return urlUseDisplayName != null ? urlUseDisplayName : useDisplayName;
     }
 
     /**
@@ -682,6 +715,7 @@ public class Plot implements Comparable<Plot> {
         setTitle(req);
         setStyle(req);
         setUseDescr(req);
+        setUseDisplayName(req);
         // need to force regenerate the plot in case build
         // descriptions (used for tool tips) have changed
         generatePlot(true);
@@ -715,6 +749,7 @@ public class Plot implements Comparable<Plot> {
         setTitle(req);
         setStyle(req);
         setUseDescr(req);
+        setUseDisplayName(req);
         generatePlot(false);
         ChartRenderingInfo info = new ChartRenderingInfo();
         plot.createBufferedImage(getWidth(), getHeight(), info);
@@ -813,9 +848,13 @@ public class Plot implements Comparable<Plot> {
                     continue; // skip this record all together
                 }
             }
-            Label columnXLabel = getUrlUseDescr()
-                    ? new Label(record[2], record[3], descriptionForBuild(buildNum))
-                    : new Label(record[2], record[3]);
+            String labelText = null;
+            if (getUrlUseDescr()) {
+                labelText = descriptionForBuild(buildNum);
+            } else if (getUrlUseDisplayName()) {
+                labelText = displayNameForBuild(buildNum);
+            }
+            Label columnXLabel = new Label(record[2], record[3], labelText);
             String url = null;
             if (record.length >= 5) {
                 url = record[4];
@@ -945,6 +984,15 @@ public class Plot implements Comparable<Plot> {
             }
         }
         return null;
+    }
+
+    /**
+     * Returns the display name for the build specified by the given
+     * build number.
+     */
+    private String displayNameForBuild(int buildNum) {
+        Run r = project.getBuildByNumber(buildNum);
+        return r != null ? r.getDisplayName() : null;
     }
 
     /**

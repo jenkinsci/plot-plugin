@@ -163,6 +163,7 @@ public class MatrixPlotPublisher extends AbstractPlotPublisher {
                         p.yaxisMinimum,
                         p.yaxisMaximum,
                         p.description);
+                plot.setUseDisplayName(p.getUseDisplayName());
                 plot.series = p.series;
                 plot.setProject(build.getProject());
                 addPlot(plot);
