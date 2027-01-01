@@ -16,6 +16,7 @@ import hudson.model.AbstractProject;
 import hudson.model.Job;
 import hudson.model.Run;
 import hudson.util.ChartUtil;
+import hudson.util.NoOverlapCategoryAxis;
 import hudson.util.ShiftedCategoryAxis;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -326,6 +327,13 @@ public class Plot implements Comparable<Plot> {
                 }
             }
             return ChartStyle.LINE_SIMPLE;
+        }
+
+        boolean usesCategoryBars() {
+            return switch (this) {
+                case BAR, BAR_3D, STACKED_BAR, STACKED_BAR_3D, WATERFALL -> true;
+                default -> false;
+            };
         }
     }
 
@@ -838,17 +846,23 @@ public class Plot implements Comparable<Plot> {
         }
 
         dataset.clipDataset(buildsNumber);
+        ChartStyle chartStyle = ChartStyle.forName(getUrlStyle());
         plot = createChart(dataset);
         CategoryPlot categoryPlot = (CategoryPlot) plot.getPlot();
         categoryPlot.setDomainGridlinePaint(Color.black);
         categoryPlot.setRangeGridlinePaint(Color.black);
         categoryPlot.setDrawingSupplier(Plot.SUPPLIER);
-        CategoryAxis domainAxis = new ShiftedCategoryAxis(Messages.Plot_Build());
+        boolean barChart = chartStyle.usesCategoryBars();
+        CategoryAxis domainAxis = barChart
+                ? new NoOverlapCategoryAxis(Messages.Plot_Build())
+                : new ShiftedCategoryAxis(Messages.Plot_Build());
         categoryPlot.setDomainAxis(domainAxis);
         domainAxis.setCategoryLabelPositions(CategoryLabelPositions.UP_90);
-        domainAxis.setLowerMargin(0.0);
-        domainAxis.setUpperMargin(0.03);
-        domainAxis.setCategoryMargin(0.0);
+        if (!barChart) {
+            domainAxis.setLowerMargin(0.0);
+            domainAxis.setUpperMargin(0.03);
+            domainAxis.setCategoryMargin(0.0);
+        }
         for (Object category : dataset.getColumnKeys()) {
             Label label = (Label) category;
             if (label.text != null) {

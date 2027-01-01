@@ -24,6 +24,7 @@
 package hudson.plugins.plot;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.Launcher;
 import hudson.matrix.AxisList;
@@ -38,7 +39,10 @@ import hudson.tasks.Builder;
 import hudson.tasks.LogRotator;
 import java.io.IOException;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
@@ -162,6 +166,76 @@ class PlotTest {
         assertSampleCount(c, 3); // Data should be kept
         p.getLastBuild().delete();
         assertSampleCount(c, 3); // Data should be kept
+    }
+
+    @Issue("JENKINS-62730")
+    @Test
+    void barAndBar3dChartsRenderFirstColumnAtFullWidth(JenkinsRule j) throws Exception {
+        for (String style : List.of("bar", "bar3d", "stackedBar", "stackedBar3d")) {
+            FreeStyleProject p = j.createFreeStyleProject("plot-" + style);
+            p.getBuildersList().add(new Builder() {
+                @Override
+                public boolean perform(AbstractBuild<?, ?> build, Launcher launcher, BuildListener listener)
+                        throws InterruptedException, IOException {
+                    build.getWorkspace()
+                            .child("data.csv")
+                            .write(
+                                    String.format("S1,S2%n%d,%d%n", build.getNumber() * 10, build.getNumber() * 20),
+                                    "UTF-8");
+                    return true;
+                }
+            });
+            PlotPublisher publisher = new PlotPublisher();
+            Plot plot = new Plot(
+                    "Title", "Number", "default", "", null, style, false, false, false, false, null, null, null);
+            plot.series = List.of(new CSVSeries("data.csv", null, "OFF", null, false));
+            publisher.addPlot(plot);
+            p.getPublishersList().add(publisher);
+
+            j.buildAndAssertSuccess(p);
+            // Single-build chart should also render within plot bounds
+            String singleMap = j.createWebClient()
+                    .goTo(p.getUrl() + "plot/getPlotMap?index=0&width=750&height=450", null)
+                    .getWebResponse()
+                    .getContentAsString();
+            assertTrue(
+                    singleMap.contains("Build #1"),
+                    "Style " + style + " single build missing bar entity: " + singleMap);
+
+            j.buildAndAssertSuccess(p);
+            j.buildAndAssertSuccess(p);
+
+            String map = j.createWebClient()
+                    .goTo(p.getUrl() + "plot/getPlotMap?index=0&width=750&height=450", null)
+                    .getWebResponse()
+                    .getContentAsString();
+            Matcher m = Pattern.compile("coords=\"([^\"]+)\" title=\"Build #([123]) \\(")
+                    .matcher(map);
+            int[] minWidthByBuild = new int[4];
+            java.util.Arrays.fill(minWidthByBuild, Integer.MAX_VALUE);
+            int entitiesFound = 0;
+            while (m.find()) {
+                String[] coords = m.group(1).split(",");
+                int minX = Integer.MAX_VALUE;
+                int maxX = Integer.MIN_VALUE;
+                for (int i = 0; i + 1 < coords.length; i += 2) {
+                    int x = Integer.parseInt(coords[i]);
+                    minX = Math.min(minX, x);
+                    maxX = Math.max(maxX, x);
+                }
+                int buildNum = Integer.parseInt(m.group(2));
+                entitiesFound++;
+                assertTrue(
+                        minX > 0 && maxX < 750,
+                        "Style " + style + " bar out of bounds: minX=" + minX + ", maxX=" + maxX);
+                minWidthByBuild[buildNum] = Math.min(minWidthByBuild[buildNum], maxX - minX);
+            }
+            assertTrue(entitiesFound >= 6, "Style " + style + " missing bar entities: " + map);
+            assertTrue(
+                    minWidthByBuild[1] >= minWidthByBuild[2] - 2,
+                    "Style " + style + " first column narrower than second: build1=" + minWidthByBuild[1] + ", build2="
+                            + minWidthByBuild[2] + ", map=" + map);
+        }
     }
 
     private static FreeStyleProject jobArchivingBuilds(JenkinsRule j, int count) throws Exception {
