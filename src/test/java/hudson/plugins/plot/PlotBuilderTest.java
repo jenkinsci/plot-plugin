@@ -1,8 +1,12 @@
 package hudson.plugins.plot;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition;
 import org.jenkinsci.plugins.workflow.job.WorkflowJob;
+import org.jenkinsci.plugins.workflow.job.WorkflowRun;
 import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
@@ -81,5 +85,28 @@ class PlotBuilderTest {
                                ]
                         }""", true));
         r.buildAndAssertSuccess(p);
+    }
+
+    @Issue("JENKINS-72216")
+    @Test
+    void testWithUseDisplayNamePipelineOption(JenkinsRule r) throws Exception {
+        WorkflowJob p = r.createProject(WorkflowJob.class, "pipelineDisplayName");
+        p.setDefinition(new CpsFlowDefinition("""
+                        node {
+                            writeFile file: 'data.properties', text: 'YVALUE=7'
+                            plot csvFileName: 'plot-display-name.csv',
+                               group: 'My Data',
+                               title: 'Display Name Plot',
+                               style: 'line',
+                               useDisplayName: true,
+                               propertiesSeries: [[file: 'data.properties', label: 'My Label']]
+                        }""", true));
+        WorkflowRun build = r.buildAndAssertSuccess(p);
+        build.setDisplayName("Pipe-v1");
+        String map = r.createWebClient()
+                .goTo(p.getUrl() + "plot/getPlotMap?index=0&width=750&height=450", null)
+                .getWebResponse()
+                .getContentAsString();
+        assertTrue(map.contains("Pipe-v1: 7"), "Expected pipeline displayName in chart map, got: " + map);
     }
 }

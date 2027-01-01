@@ -62,6 +62,7 @@ public class PlotBuilder extends Builder implements SimpleBuildStep {
     private String yaxisMaximum;
 
     private boolean useDescr;
+    private boolean useDisplayName;
     private boolean exclZero;
     private boolean logarithmic;
     private boolean keepRecords;
@@ -135,6 +136,15 @@ public class PlotBuilder extends Builder implements SimpleBuildStep {
     @DataBoundSetter
     public void setUseDescr(boolean useDescr) {
         this.useDescr = useDescr;
+    }
+
+    public boolean getUseDisplayName() {
+        return useDisplayName;
+    }
+
+    @DataBoundSetter
+    public void setUseDisplayName(boolean useDisplayName) {
+        this.useDisplayName = useDisplayName;
     }
 
     public boolean getExclZero() {
@@ -242,6 +252,7 @@ public class PlotBuilder extends Builder implements SimpleBuildStep {
                 yaxisMinimum,
                 yaxisMaximum,
                 description);
+        plot.setUseDisplayName(useDisplayName);
 
         List<Series> series = new ArrayList<>();
         if (csvSeries != null) {

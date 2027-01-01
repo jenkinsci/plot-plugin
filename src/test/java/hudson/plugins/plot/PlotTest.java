@@ -24,6 +24,8 @@
 package hudson.plugins.plot;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.Launcher;
 import hudson.matrix.AxisList;
@@ -33,12 +35,14 @@ import hudson.matrix.TextAxis;
 import hudson.model.AbstractBuild;
 import hudson.model.AbstractProject;
 import hudson.model.BuildListener;
+import hudson.model.FreeStyleBuild;
 import hudson.model.FreeStyleProject;
 import hudson.tasks.Builder;
 import hudson.tasks.LogRotator;
 import java.io.IOException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.jvnet.hudson.test.Issue;
 import org.jvnet.hudson.test.JenkinsRule;
 import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 
@@ -162,6 +166,56 @@ class PlotTest {
         assertSampleCount(c, 3); // Data should be kept
         p.getLastBuild().delete();
         assertSampleCount(c, 3); // Data should be kept
+    }
+
+    @Issue("JENKINS-72216")
+    @Test
+    void useDisplayNameAsLabelAndIgnoreWhenUseDescrEnabled(JenkinsRule j) throws Exception {
+        FreeStyleProject p = j.createFreeStyleProject("plot-display-name");
+        p.getBuildersList().add(new PlotBuildNumber());
+
+        PlotPublisher publisher = new PlotPublisher();
+        Plot plot =
+                new Plot("Title", "Number", "default", "", null, "line", false, false, false, false, null, null, null);
+        plot.setUseDisplayName(true);
+        plot.series = List.of(new PropertiesSeries("src.properties", null));
+        publisher.addPlot(plot);
+        p.getPublishersList().add(publisher);
+
+        FreeStyleBuild build = j.buildAndAssertSuccess(p);
+        build.setDisplayName("Rel-42");
+        build.setDescription("Build description 42");
+
+        FreeStyleProject reloaded = j.configRoundtrip(p);
+        Plot reloadedPlot =
+                reloaded.getPublishersList().get(PlotPublisher.class).getPlots().get(0);
+        assertTrue(reloadedPlot.getUseDisplayName());
+        assertFalse(reloadedPlot.useDescr);
+
+        JenkinsRule.WebClient wc = j.createWebClient();
+        String mapWithDisplayName = wc.goTo(reloaded.getUrl() + "plot/getPlotMap?index=0&width=750&height=450", null)
+                .getWebResponse()
+                .getContentAsString();
+        assertTrue(
+                mapWithDisplayName.contains("Rel-42: 1"),
+                "Expected build displayName in chart labels, got: " + mapWithDisplayName);
+
+        reloadedPlot.useDescr = true;
+        reloaded.save();
+        assertEquals(
+                200,
+                wc.goTo(reloaded.getUrl() + "plot/getPlot?index=0&width=750&height=450", "image/png")
+                        .getWebResponse()
+                        .getStatusCode());
+        String mapWithUseDescr = wc.goTo(reloaded.getUrl() + "plot/getPlotMap?index=0&width=750&height=450", null)
+                .getWebResponse()
+                .getContentAsString();
+        assertTrue(
+                mapWithUseDescr.contains("Build description 42: 1"),
+                "Expected description to take precedence when useDescr=true, got: " + mapWithUseDescr);
+        assertFalse(
+                mapWithUseDescr.contains("Rel-42: 1"),
+                "Expected displayName to be disregarded when useDescr=true, got: " + mapWithUseDescr);
     }
 
     private static FreeStyleProject jobArchivingBuilds(JenkinsRule j, int count) throws Exception {
